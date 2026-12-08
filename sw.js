@@ -1,9 +1,9 @@
 // Offline cache. Bump VERSION when you change any file so phones pick up the update.
-const VERSION = 'power-level-v1';
+const VERSION = 'power-level-v2';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './js/app.js', './js/config.js', './js/engine.js', './js/storage.js', './js/anatomy.js',
-  './js/avatar.js', './js/demo.js', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
+  './js/avatar.js', './js/demo.js', './js/charts.js', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {

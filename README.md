@@ -75,3 +75,10 @@ It is built so this is a swap, not a rewrite:
 - **Everyone's pacing**: form lift targets are multiples of each person's own starting weights, so
   they already scale to a beginner or an experienced lifter.
 - **Not done yet**: login, privacy settings, moderation and rate limits. Treat those as the real work.
+
+## v2 additions
+
+- **Varying weights**: each exercise in the Log can hold several weight groups (sets x reps at a weight). The heaviest group sets the PR; every set counts toward volume.
+- **Your own exercises**: Log or Settings, "+ Add exercise". Pick primary, secondary and tertiary muscles (full, half, quarter credit). They earn PRs and light up the body chart but never gate a form. Hide instead of delete to keep history.
+- **Ultra Instinct paths**: Ultimate (pull), Beast (push), Super Saiyan Blue Evolution (legs and core) and Ultra Ego (arms and shoulders) share Ultra Instinct's power level with different lift targets. Unlock any or all.
+- **Progress tab**: power over time with numbered form-unlock markers and PR ticks, a milestones list, and a per-exercise lift history.

@@ -9,7 +9,7 @@ const nSeeds = Number(process.argv[3] || 12);
 const start = '2026-12-07';
 const startLifts = demoStartLifts();
 const targets = [0.25, 1.0, 2.0, 3.2, 4.6, 6.2, 8.0, 10.0, 12.3, 14.8, 17.3, 19.8, 22.3];
-const ladder = FORMS.slice(1);
+const ladder = FORMS.slice(1).filter((f) => !f.alt);   // the main ladder; side paths share the Ultra Instinct power level
 const end = fromDay(toDay(start) + Math.round(months * 30.44));
 
 const runs = [];

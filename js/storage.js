@@ -23,6 +23,7 @@ export function emptyState() {
     sessions: [],     // { id, date, loggedAt, type: 'gym'|'home', exercises: [{id, weight, sets}] }
     holds: [],        // { id, type: 'hold'|'travel', start, end|null }
     settings: { avatarForm: null, weeklyTarget: 3 },
+    customExercises: [],  // { id, name, step, perArm, archived, levels: {muscle: 1|2|3} }
   };
 }
 

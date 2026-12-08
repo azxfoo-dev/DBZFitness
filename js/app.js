@@ -1,5 +1,6 @@
-import { TUNING, EXERCISES, MUSCLES, FORMS, OVER_9000 } from './config.js';
-import { computeState, previewGain, muscleLoad, localDate, toDay, fromDay, prNeeded, requiredWeight } from './engine.js';
+import { TUNING, EXERCISES, MUSCLES, FORMS, OVER_9000, LEVEL_NAMES, MUSCLE_GROUPS, buildCustom } from './config.js';
+import { computeState, previewGain, muscleLoad, localDate, toDay, fromDay, prNeeded, allExercises, normEx } from './engine.js';
+import { lineChart, short, dateLabel } from './charts.js';
 import { createLocalStorage, createMemoryStorage, emptyState, currentUserId } from './storage.js';
 import { avatarSVG, badgeSVG } from './avatar.js';
 import { bodySVG } from './anatomy.js';
@@ -18,15 +19,17 @@ let modal = null;
 let toastMsg = null, toastTimer = null;
 let confirmDel = null, confirmReset = false;
 let setupVals = null;
+let chartRange = '90', chartSel = null, liftSel = null, liftSelPt = null;
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString('en-AU');
 const kg = (n) => String(Math.round(n * 100) / 100);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-const exById = Object.fromEntries(EXERCISES.map((e) => [e.id, e]));
+const exList = () => allExercises(S?.customExercises || []);
+const exById = new Proxy({}, { get: (_, id) => exList().find((e) => e.id === id) });
 const formById = Object.fromEntries(FORMS.map((f) => [f.id, f]));
-const input = () => ({ user: S.user, sessions: S.sessions, holds: S.holds, today: localDate(), settings: S.settings });
+const input = () => ({ user: S.user, sessions: S.sessions, holds: S.holds, today: localDate(), settings: S.settings, customExercises: S.customExercises });
 const recompute = () => { C = computeState(input()); };
 const persist = () => store.save(S);
 
@@ -88,7 +91,6 @@ function viewSetup() {
 
 function viewProfile() {
   const f = C.shown;
-  const nx = C.next;
   const last = [...S.sessions].sort((a, b) => (a.date + (a.loggedAt || '')).localeCompare(b.date + (b.loggedAt || ''))).pop();
   const lastGain = last ? C.sessionResults[last.id]?.gain : 0;
 
@@ -101,27 +103,35 @@ function viewProfile() {
   if (lastGain) chips.push(`<span class="chip good">Last session +${fmt(lastGain)}</span>`);
   if (!S.sessions.length) chips.push('<span class="chip">Log your first session to start</span>');
 
-  const nextBlock = nx ? `
-    <section class="card" style="--aura:${nx.form.aura};--aura2:${nx.form.aura2}">
-      <div class="next-head">
-        ${badgeSVG(nx.form, 'locked', 'nx')}
-        <div class="grow">
-          <div class="label">Next form</div>
-          <h2>${esc(nx.form.name)}</h2>
+  const nexts = C.nexts;
+  const nextItem = (n) => `
+      <div class="path" style="--aura:${n.form.aura};--aura2:${n.form.aura2}">
+        <div class="next-head">
+          ${badgeSVG(n.form, 'locked', 'nx-' + n.form.id)}
+          <div class="grow">
+            <div class="label">${n.form.alt ? 'Path' : 'Next form'}</div>
+            <h2>${esc(n.form.name)}</h2>
+            ${n.form.tag ? `<div class="muted small">${esc(n.form.tag)}</div>` : ''}
+          </div>
         </div>
-      </div>
-      <div class="row between small"><span class="muted">Power</span><span class="num">${fmt(C.power)} / ${fmt(nx.powerNeed)}</span></div>
-      <div class="bar ${nx.powerMet ? 'ok' : ''}" style="margin:6px 0 10px"><i style="width:${Math.round(nx.powerPct * 100)}%"></i></div>
-      <div class="row between small"><span class="muted">Lifts at target</span><span class="num">${nx.liftsMet} / ${nx.lifts.length}</span></div>
-      <div class="bar ${nx.liftsMet === nx.lifts.length ? 'ok' : ''}" style="margin:6px 0 0"><i style="width:${nx.lifts.length ? Math.round((nx.liftsMet / nx.lifts.length) * 100) : 100}%"></i></div>
-      <details>
-        <summary>Lift targets</summary>
-        <div class="lifts">${nx.lifts.map((l) => `
-          <div class="lift ${l.met ? 'met' : ''}">
-            <span>${esc(l.name)}</span><span class="v">${kg(l.have)} / ${kg(l.need)} kg ${l.met ? '✓' : ''}</span>
-            <div class="bar slim ${l.met ? 'ok' : ''}"><i style="width:${Math.min(100, Math.round((l.have / l.need) * 100))}%"></i></div>
-          </div>`).join('')}</div>
-      </details>
+        <div class="row between small"><span class="muted">Power</span><span class="num">${fmt(C.power)} / ${fmt(n.powerNeed)}</span></div>
+        <div class="bar ${n.powerMet ? 'ok' : ''}" style="margin:6px 0 10px"><i style="width:${Math.round(n.powerPct * 100)}%"></i></div>
+        <div class="row between small"><span class="muted">Lifts at target</span><span class="num">${n.liftsMet} / ${n.lifts.length}</span></div>
+        <div class="bar ${n.liftsMet === n.lifts.length ? 'ok' : ''}" style="margin:6px 0 0"><i style="width:${n.lifts.length ? Math.round((n.liftsMet / n.lifts.length) * 100) : 100}%"></i></div>
+        <details>
+          <summary>Lift targets</summary>
+          <div class="lifts">${[...n.lifts].sort((a, b) => b.focus - a.focus).map((l) => `
+            <div class="lift ${l.met ? 'met' : ''}">
+              <span>${esc(l.name)}${l.focus ? ' <em class="focus">focus</em>' : ''}</span><span class="v">${kg(l.have)} / ${kg(l.need)} kg ${l.met ? '✓' : ''}</span>
+              <div class="bar slim ${l.met ? 'ok' : ''}"><i style="width:${Math.min(100, Math.round((l.have / l.need) * 100))}%"></i></div>
+            </div>`).join('')}</div>
+        </details>
+      </div>`;
+  const nextBlock = nexts.length ? `
+    <section class="card">
+      ${nexts.length > 1 ? `<div class="card-head"><h2>Choose your path</h2><span class="label">${nexts.length} open</span></div>
+        <p class="muted small" style="margin-bottom:12px">Same power level, different lift targets. Unlock the ones that suit the lifts you enjoy. You can earn them all.</p>` : ''}
+      <div class="paths">${nexts.map(nextItem).join('')}</div>
     </section>` : `<section class="card"><div class="empty">Every form unlocked. Nothing left to chase but your own limits.</div></section>`;
 
   const badges = FORMS.map((fm) => {
@@ -158,6 +168,7 @@ function viewProfile() {
     <section class="card">
       <div class="card-head"><h2>Power over time</h2><span class="label">Last 90 days</span></div>
       ${spark()}
+      <button class="linkbtn" data-act="tab" data-tab="lifts" style="margin-top:6px">Full chart and milestones</button>
     </section>
   </div>`;
 }
@@ -176,23 +187,42 @@ function spark() {
     <circle cx="${lx}" cy="${ly}" r="3.5" fill="var(--aura)"/></svg>`;
 }
 
+const activeEx = () => exList().filter((e) => !e.archived);
+const cloneGroups = (gs) => gs.map((g) => ({ weight: g.weight, sets: g.sets, reps: g.reps || 8 }));
+
+function freshItem(e) {
+  const prev = C.lastGroups[e.id];
+  const groups = prev?.length ? cloneGroups(prev) : [{ weight: C.lastLogged[e.id] ?? S.user.startLifts[e.id] ?? 0, sets: 3, reps: 8 }];
+  return { on: false, groups };
+}
+
 function newDraft() {
   const items = {};
-  for (const e of EXERCISES) items[e.id] = { on: false, weight: C.lastLogged[e.id] ?? S.user.startLifts[e.id] ?? 0, sets: 3 };
+  for (const e of activeEx()) items[e.id] = freshItem(e);
   return { date: localDate(), type: 'gym', items };
 }
 
 function draftSession() {
   const d = draft;
-  const exercises = d.type === 'home' ? [] : EXERCISES.filter((e) => d.items[e.id].on)
-    .map((e) => ({ id: e.id, weight: d.items[e.id].weight, sets: d.items[e.id].sets }));
+  const exercises = d.type === 'home' ? [] : activeEx().filter((e) => d.items[e.id]?.on)
+    .map((e) => ({ id: e.id, groups: d.items[e.id].groups.map((g) => ({ weight: g.weight, sets: g.sets, reps: g.reps })) }));
   const today = localDate();
   return { id: 'draft', date: d.date, type: d.type, exercises,
     loggedAt: d.date === today ? new Date().toISOString() : d.date + 'T12:00:00' };
 }
 
+const groupsText = (gs) => gs.map((g) => `${g.sets}×${g.reps} @ ${kg(g.weight)}`).join(' · ');
+const topOf = (gs) => gs.reduce((m, g) => Math.max(m, g.weight), 0);
+
+function mini(label, val, act, ex, gi) {
+  return `<div class="mini"><span class="ml">${label}</span>
+    <button data-act="${act}-" data-ex="${ex}" data-g="${gi}" aria-label="Fewer ${label}">−</button><b>${val}</b>
+    <button data-act="${act}+" data-ex="${ex}" data-g="${gi}" aria-label="More ${label}">+</button></div>`;
+}
+
 function viewLog() {
   draft ??= newDraft();
+  for (const e of activeEx()) draft.items[e.id] ??= freshItem(e);
   const d = draft;
   const sess = draftSession();
   const count = sess.exercises.length;
@@ -201,27 +231,35 @@ function viewLog() {
 
   const cards = d.type === 'home' ? `
     <div class="card empty">Home or travel workout: push-ups, bands, anything. It resets your decay clock and earns a smaller amount of power.</div>` :
-    EXERCISES.map((e) => {
+    activeEx().map((e) => {
       const it = d.items[e.id];
+      const top = topOf(it.groups);
       const base = C.prBase[e.id] ?? S.user.startLifts[e.id];
-      const isPR = it.on && base && it.weight >= prNeeded(base) - 1e-9;
+      const isPR = it.on && base && top >= prNeeded(base) - 1e-9;
+      const unit = e.perArm ? 'kg per arm' : 'kg';
+      const rows = it.on ? it.groups.map((g, gi) => `
+        <div class="grp">
+          <div class="grp-top">
+            <div class="stepper">
+              <button data-act="gw-" data-ex="${e.id}" data-g="${gi}" aria-label="Less weight">−</button>
+              <input type="number" inputmode="decimal" step="any" min="0" value="${kg(g.weight)}" data-w="${e.id}" data-g="${gi}" aria-label="${esc(e.name)} weight, set group ${gi + 1}">
+              <button data-act="gw+" data-ex="${e.id}" data-g="${gi}" aria-label="More weight">+</button>
+            </div>
+            <div class="unit">${unit}</div>
+            ${it.groups.length > 1 ? `<button class="x-btn" data-act="gdel" data-ex="${e.id}" data-g="${gi}" aria-label="Remove this weight">×</button>` : ''}
+          </div>
+          <div class="grp-bot">${mini('Sets', g.sets, 'gs', e.id, gi)}${mini('Reps', g.reps, 'gr', e.id, gi)}</div>
+        </div>`).join('') : '';
       return `<div class="ex ${it.on ? 'on' : ''}">
         <button class="ex-top" data-act="toggle" data-ex="${e.id}" aria-pressed="${it.on}">
           <span class="tick"></span>
-          <span class="grow"><div class="ex-name">${esc(e.name)}</div><div class="ex-sub">${esc(musclesOf(e))}</div></span>
-          ${isPR ? '<span class="pr-tag">NEW PR</span>' : `<span class="small muted num">${kg(it.weight)} kg</span>`}
+          <span class="grow"><div class="ex-name">${esc(e.name)}</div><div class="ex-sub">${it.on ? esc(groupsText(it.groups)) : esc(musclesOf(e))}</div></span>
+          ${isPR ? '<span class="pr-tag">NEW PR</span>' : `<span class="small muted num">${kg(top)} kg</span>`}
         </button>
-        ${it.on ? `<div class="ex-ctl">
-          <div class="stepper">
-            <button data-act="wminus" data-ex="${e.id}" aria-label="Less weight">−</button>
-            <input type="number" inputmode="decimal" step="any" min="0" value="${kg(it.weight)}" data-w="${e.id}" aria-label="${esc(e.name)} weight in kg">
-            <button data-act="wplus" data-ex="${e.id}" aria-label="More weight">+</button>
-          </div>
-          <div class="unit">${e.perArm ? 'kg<br>per arm' : 'kg'}</div>
-          <button class="sets-btn" data-act="sets" data-ex="${e.id}" aria-label="Sets, tap to change">${it.sets} sets</button>
-        </div>` : ''}
+        ${it.on ? `<div class="ex-ctl">${rows}
+          <button class="add-w" data-act="gadd" data-ex="${e.id}">+ Add another weight</button></div>` : ''}
       </div>`;
-    }).join('');
+    }).join('') + `<button class="btn ghost" data-act="ex-new">+ Add exercise</button>`;
 
   const label = ready ? `Finish session <small>+${fmt(pv.gain)} power${pv.prs.length ? ` · ${pv.prs.length} PR${pv.prs.length > 1 ? 's' : ''}` : ''}</small>` : 'Pick today’s exercises';
   return `<div class="view">
@@ -294,10 +332,79 @@ function viewBody() {
   </div>`;
 }
 
+const RANGES = [['30', '30d'], ['90', '90d'], ['365', '1y'], ['all', 'All']];
+
+function nearest(pts, day) {
+  let best = pts[0];
+  for (const p of pts) if (Math.abs(p.x - day) < Math.abs(best.x - day)) best = p;
+  return best;
+}
+
+function powerChart() {
+  const n = chartRange === 'all' ? Infinity : +chartRange;
+  const pts = (n === Infinity ? C.timeline : C.timeline.slice(-n)).map((p) => ({ x: p.day, y: p.power }));
+  if (pts.length < 2) return { svg: '<div class="empty">Your chart appears after a couple of days of training.</div>', readout: '' };
+  const x0 = pts[0].x;
+  const byDay = Object.fromEntries(C.timeline.map((p) => [p.day, p.power]));
+  const numbered = C.unlocks.map((u, i) => ({ ...u, n: i + 1, x: toDay(u.date) }));
+  const markers = numbered.filter((u) => u.x >= x0).map((u) => ({ key: u.formId, n: u.n, x: u.x, y: byDay[u.x] ?? 0,
+    color: formById[u.formId].aura, sel: chartSel?.form === u.formId }));
+  const prDays = S.sessions.filter((s) => C.sessionResults[s.id]?.prs.length).map((s) => toDay(s.date));
+  let sel = null, readout = 'Tap the chart for a day, or a numbered marker for a form unlock.';
+  if (chartSel?.form) {
+    const u = numbered.find((m) => m.formId === chartSel.form);
+    if (u) { sel = { x: u.x, y: byDay[u.x] ?? 0 }; readout = `<b>${esc(formById[u.formId].name)}</b> unlocked ${dateLabel(u.x, 0, true)} at ${fmt(byDay[u.x] ?? 0)} power`; }
+  } else if (chartSel?.day) {
+    const p = nearest(pts, chartSel.day);
+    sel = p;
+    const ss = S.sessions.filter((x) => toDay(x.date) === p.x);
+    const gain = ss.reduce((a, x) => a + (C.sessionResults[x.id]?.gain || 0), 0);
+    readout = `<b>${dateLabel(p.x, 0, true)}</b> · ${fmt(p.y)} power${ss.length ? ` · session +${fmt(gain)}` : ''}`;
+  }
+  const svg = lineChart({ pts, id: 'pc', markers, prDays, sel, label: 'Power level over time with form unlocks' });
+  return { svg, readout };
+}
+
+function liftChart() {
+  const list = exList();
+  if (!list.length) return '';
+  const ex = list.find((e) => e.id === liftSel) || list[0];
+  const start = S.user.startLifts[ex.id];
+  const created = toDay(S.user.createdAt.slice(0, 10));
+  const best = new Map();
+  for (const s of S.sessions) {
+    const hit = (s.exercises || []).find((e) => e.id === ex.id);
+    if (!hit) continue;
+    const top = normEx(hit).top;
+    if (top > 0) best.set(toDay(s.date), Math.max(best.get(toDay(s.date)) || 0, top));
+  }
+  const days = [...best.keys()].sort((a, b) => a - b);
+  const pts = [];
+  if (start > 0) pts.push({ x: Math.min(created, days[0] ?? created), y: start });
+  for (const dd of days) pts.push({ x: dd, y: best.get(dd) });
+  const prs = [];
+  for (const s of S.sessions) for (const pr of C.sessionResults[s.id]?.prs || []) if (pr.id === ex.id) prs.push({ x: toDay(s.date), y: pr.weight });
+  const opts = list.map((e) => `<option value="${e.id}" ${e.id === ex.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('');
+  let body, readout = '';
+  if (pts.length < 2) body = `<div class="empty">Log ${esc(ex.name)} to see its curve.</div>`;
+  else {
+    let sel = null;
+    if (liftSelPt) { sel = nearest(pts, liftSelPt); readout = `<b>${dateLabel(sel.x, 0, true)}</b> · ${kg(sel.y)} kg${ex.perArm ? ' per arm' : ''}`; }
+    else readout = `Best ${kg(Math.max(...pts.map((p) => p.y)))} kg · started at ${kg(start)} kg · ${C.prCount[ex.id] || 0} PR${(C.prCount[ex.id] || 0) === 1 ? '' : 's'}`;
+    body = lineChart({ pts, id: 'lc', step: true, yMin: 0, dots: prs, sel, baseline: start, yFmt: (v) => short(v), label: `${ex.name} top weight over time` });
+  }
+  return `<div class="card">
+    <div class="card-head"><h2>Lift history</h2><span class="label">Top weight per session</span></div>
+    <select class="pick" data-lift aria-label="Exercise">${opts}</select>
+    ${body}
+    <div class="readout">${readout}</div>
+  </div>`;
+}
+
 function viewLifts() {
-  const nx = C.next;
+  const nx = C.nexts[0];
   const need = nx ? Object.fromEntries(nx.lifts.map((l) => [l.id, l])) : {};
-  const rows = EXERCISES.map((e) => {
+  const rows = exList().map((e) => {
     const start = S.user.startLifts[e.id];
     const best = C.maxLogged[e.id] ?? start;
     const n = need[e.id];
@@ -320,7 +427,27 @@ function viewLifts() {
     </div>`;
   }).join('');
 
+  const pc = powerChart();
+  const byDay = Object.fromEntries(C.timeline.map((p) => [p.day, p.power]));
+  const miles = [...C.unlocks].map((u, i) => ({ ...u, n: i + 1 })).reverse().map((u) => {
+    const f = formById[u.formId];
+    return `<button class="mile" data-act="mile" data-form="${u.formId}" style="--aura:${f.aura}">
+      <span class="dot">${u.n}</span><span class="grow"><b>${esc(f.name)}</b><small>${dateLabel(toDay(u.date), 0, true)}</small></span>
+      <span class="num small">${fmt(byDay[toDay(u.date)] ?? 0)}</span></button>`;
+  }).join('');
+
   return `<div class="view">
+    <div class="card">
+      <div class="card-head"><h2>Power over time</h2><span class="label">${fmt(C.power)} now · peak ${fmt(C.peak)}</span></div>
+      <div class="seg" role="group" aria-label="Chart range">${RANGES.map(([v, l]) => `<button data-act="range" data-v="${v}" aria-pressed="${chartRange === v}">${l}</button>`).join('')}</div>
+      ${pc.svg}
+      <div class="readout">${pc.readout}</div>
+      <div class="legend2"><span><i class="mk-d"></i>Form unlocked</span><span><i class="pr-d"></i>PR day</span></div>
+    </div>
+    <div class="card"><div class="card-head"><h2>Milestones</h2><span class="label">${C.unlocks.length} unlocked</span></div>
+      <div class="miles">${miles || '<div class="empty">Forms you unlock will be logged here with the date and your power at the time.</div>'}
+        <div class="mile start"><span class="dot">0</span><span class="grow"><b>Started training</b><small>${dateLabel(toDay(S.user.createdAt.slice(0, 10)), 0, true)}</small></span></div></div></div>
+    ${liftChart()}
     <div class="card"><div class="card-head"><h2>Lifts</h2><span class="label">Best logged</span></div>${rows}</div>
     <div class="card"><div class="card-head"><h2>Sessions</h2><span class="label">${S.sessions.length} total</span></div>
       <div class="hist">${hist || '<div class="empty">No sessions yet.</div>'}</div></div>
@@ -328,7 +455,7 @@ function viewLifts() {
 }
 
 function viewSettings() {
-  const rows = EXERCISES.map((e) => `<div class="wrow">
+  const rows = exList().map((e) => `<div class="wrow">
     <div class="n">${esc(e.name)}<small>${e.perArm ? 'kg per arm' : 'kg'}</small></div>
     <input type="number" inputmode="decimal" step="0.5" min="0" value="${kg(S.user.startLifts[e.id] ?? 0)}" data-start="${e.id}" aria-label="${esc(e.name)} starting weight">
   </div>`).join('');
@@ -343,6 +470,14 @@ function viewSettings() {
       <div class="card-head"><h2>Starting weights</h2></div>
       <p class="muted small" style="margin-bottom:10px">Form targets are a multiple of these, and PRs are measured against them. Change them only if you entered them wrong.</p>
       <div class="wgrid">${rows}</div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Your exercises</h2><span class="label">${(S.customExercises || []).length} custom</span></div>
+      <p class="muted small" style="margin-bottom:10px">Add your own lifts and choose the muscles they train. They score PRs and light up the body chart, but never block a form. Hiding keeps your history.</p>
+      ${(S.customExercises || []).map((c) => { const e = buildCustom(c); return `<div class="lrow"><span class="n">${esc(e.name)}${c.archived ? ' <em class="focus">hidden</em>' : ''}</span>
+        <span class="v"><button class="linkbtn" data-act="ex-edit" data-id="${e.id}">Edit</button> <button class="linkbtn" data-act="ex-hide" data-id="${e.id}">${c.archived ? 'Show' : 'Hide'}</button></span>
+        <span class="muted small">${esc(musclesOf(e) || 'No muscles chosen')}</span></div>`; }).join('')}
+      <button class="btn ghost" data-act="ex-new" style="margin-top:10px">+ Add exercise</button>
     </div>
     <div class="card stack">
       <div class="card-head"><h2>Your data</h2></div>
@@ -360,10 +495,10 @@ const ICONS = {
   profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4-6.5 8-6.5s7 2 8 6.5"/>',
   log: '<path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10"/>',
   body: '<circle cx="12" cy="4.5" r="2.2"/><path d="M7 9h10M9 9l-1 6M15 9l1 6M10 9v12M14 9v12M10 21h-1M14 21h1"/>',
-  lifts: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+  lifts: '<path d="M3 4v16h18"/><path d="M7 15l4-5 3 3 6-8"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
 };
-const TABS = [['profile', 'Profile'], ['log', 'Log'], ['body', 'Body'], ['lifts', 'Lifts'], ['settings', 'Settings']];
+const TABS = [['profile', 'Profile'], ['log', 'Log'], ['body', 'Body'], ['lifts', 'Progress'], ['settings', 'Settings']];
 
 function viewModal() {
   if (!modal) return '';
@@ -378,11 +513,32 @@ function viewModal() {
       <button class="btn" data-act="close-modal">${forms.length ? 'See my profile' : 'Done'}</button>
     </div></div>`;
   }
+  if (modal.type === 'exercise') {
+    const x = modal;
+    const lv = x.levels;
+    const paint = (id) => (lv[id] ? { fill: ['', '#ff8a1f', '#ffb347', '#6b7bb8'][lv[id]], opacity: 1 } : null);
+    const groups = MUSCLE_GROUPS.map(([g, ids]) => `<div class="mg"><div class="label">${g}</div><div class="tags">${ids.map((id) => {
+      const l = lv[id] || 0;
+      return `<button class="mchip l${l}" data-act="mchip" data-mc="${id}" aria-label="${MUSCLES[id]}: ${l ? LEVEL_NAMES[l] : 'not used'}">${MUSCLES[id]}${l ? `<em>${LEVEL_NAMES[l]}</em>` : ''}</button>`;
+    }).join('')}</div></div>`).join('');
+    return `<div class="scrim" data-act="close-modal"><div class="sheet" role="dialog" aria-modal="true" aria-label="${x.id ? 'Edit' : 'Add'} exercise" data-stop>
+      <div class="card-head"><h2>${x.id ? 'Edit exercise' : 'New exercise'}</h2><button class="linkbtn" data-act="close-modal">Cancel</button></div>
+      <div class="field"><label for="xf-name">Name</label><input id="xf-name" type="text" value="${esc(x.name)}" data-xf="name" placeholder="e.g. Incline dumbbell press" autocomplete="off"></div>
+      <div class="field"><label>Weight is</label><div class="seg"><button data-act="xf-arm" data-v="0" aria-pressed="${!x.perArm}">Total</button><button data-act="xf-arm" data-v="1" aria-pressed="${x.perArm}">Per arm</button></div></div>
+      <div class="field"><label>Weight steps (kg)</label><div class="seg">${[1, 2, 2.5, 5].map((v) => `<button data-act="xf-step" data-v="${v}" aria-pressed="${x.step === v}">${v}</button>`).join('')}</div></div>
+      ${x.id ? '' : `<div class="field"><label for="xf-start">Starting weight (kg)</label><input id="xf-start" type="number" inputmode="decimal" min="0" step="any" value="${esc(x.start)}" data-xf="start"></div>`}
+      <div><div class="label" style="margin-bottom:6px">Muscles worked</div><p class="muted small">Tap a muscle to cycle: Primary, Secondary, Tertiary, off. Primary counts fully, secondary half, tertiary a quarter.</p></div>
+      <div class="bodies mini-bodies"><figure>${bodySVG('front', paint)}</figure><figure>${bodySVG('back', paint)}</figure></div>
+      ${groups}
+      <button class="btn" data-act="xf-save">${x.id ? 'Save changes' : 'Add exercise'}</button>
+    </div></div>`;
+  }
   return '';
 }
 
 function render() {
   const y = window.scrollY;
+  const sheetTop = document.querySelector('.sheet')?.scrollTop || 0;
   if (!S.user) {
     $app.innerHTML = `<div class="app">${viewSetup()}</div>`;
     return;
@@ -398,6 +554,8 @@ function render() {
   ${toastMsg ? `<div class="toast" role="status">${esc(toastMsg)}</div>` : ''}`;
   if (selMuscle) document.querySelectorAll(`[data-m="${selMuscle}"]`).forEach((g) => g.classList.add('sel'));
   window.scrollTo(0, y);
+  const sh = document.querySelector('.sheet');
+  if (sh && sheetTop && modal?.type === 'exercise') sh.scrollTop = sheetTop;
 }
 
 // ---------- actions ----------
@@ -425,9 +583,28 @@ async function finishSession() {
     forms: C.unlocks.filter((u) => !before.earned[u.formId]).map((u) => u.formId),
     over9000: before.power < OVER_9000 && C.power >= OVER_9000,
   };
-  for (const e of EXERCISES) if (draft.items[e.id].on) draft.items[e.id].on = false;
   draft = null;
   render();
+}
+
+async function saveExercise() {
+  const x = modal;
+  const name = x.name.trim();
+  if (!name) { toast('Give the exercise a name'); render(); return; }
+  if (!Object.keys(x.levels).length) { toast('Pick at least one muscle'); render(); return; }
+  if (x.id) {
+    const c = S.customExercises.find((e) => e.id === x.id);
+    Object.assign(c, { name, perArm: x.perArm, step: x.step, levels: x.levels });
+  } else {
+    const start = parseFloat(x.start);
+    if (!(start > 0)) { toast('Enter a starting weight'); render(); return; }
+    const id = 'x-' + uid().replace(/-/g, '').slice(0, 8);
+    S.customExercises.push({ id, name, perArm: x.perArm, step: x.step, archived: false, levels: x.levels });
+    S.user.startLifts[id] = start;
+    if (draft) draft.items[id] = { on: tab === 'log', groups: [{ weight: start, sets: 3, reps: 8 }] };
+  }
+  modal = null;
+  recompute(); await persist(); toast(x.id ? 'Exercise updated' : `${name} added`); render();
 }
 
 function download(name, text) {
@@ -440,6 +617,16 @@ function download(name, text) {
 document.addEventListener('click', async (ev) => {
   const t = ev.target;
   if (t.closest('[data-stop]') && !t.closest('[data-act]')) return;
+  const ms = t.closest('[data-ms]');
+  if (ms) { chartSel = { form: ms.dataset.ms }; render(); return; }
+  const hit = t.closest('[data-chart]');
+  if (hit) {
+    const svg = hit.ownerSVGElement, r = svg.getBoundingClientRect(), d = svg.dataset;
+    const vx = ((ev.clientX - r.left) / r.width) * +d.w;
+    const day = Math.round(+d.x0 + ((vx - +d.ml) / +d.pw) * (+d.x1 - +d.x0));
+    if (hit.dataset.chart === 'pc') chartSel = { day }; else liftSelPt = day;
+    render(); return;
+  }
   const m = t.closest('[data-m]');
   if (m && tab === 'body') { selMuscle = m.dataset.m; render(); return; }
   const el = t.closest('[data-act]');
@@ -449,12 +636,44 @@ document.addEventListener('click', async (ev) => {
     case 'tab': tab = el.dataset.tab; confirmDel = null; confirmReset = false; window.scrollTo(0, 0); render(); break;
     case 'setup-go': return startApp();
     case 'toggle': draft.items[id].on = !draft.items[id].on; render(); break;
-    case 'wminus': { const it = draft.items[id]; it.weight = Math.max(0, +(it.weight - exById[id].step).toFixed(2)); render(); break; }
-    case 'wplus': { const it = draft.items[id]; it.weight = +(it.weight + exById[id].step).toFixed(2); render(); break; }
-    case 'sets': { const it = draft.items[id]; it.sets = it.sets >= 6 ? 1 : it.sets + 1; render(); break; }
+    case 'gw-': case 'gw+': {
+      const g = draft.items[id].groups[+el.dataset.g], st = exById[id].step;
+      g.weight = Math.max(0, +(g.weight + (a === 'gw+' ? st : -st)).toFixed(2)); render(); break;
+    }
+    case 'gs-': case 'gs+': {
+      const g = draft.items[id].groups[+el.dataset.g];
+      g.sets = Math.min(12, Math.max(1, g.sets + (a === 'gs+' ? 1 : -1))); render(); break;
+    }
+    case 'gr-': case 'gr+': {
+      const g = draft.items[id].groups[+el.dataset.g];
+      g.reps = Math.min(50, Math.max(1, g.reps + (a === 'gr+' ? 1 : -1))); render(); break;
+    }
+    case 'gadd': {
+      const gs = draft.items[id].groups, last = gs[gs.length - 1];
+      gs.push({ weight: +(last.weight + exById[id].step).toFixed(2), sets: 1, reps: last.reps }); render(); break;
+    }
+    case 'gdel': { const gs = draft.items[id].groups; if (gs.length > 1) gs.splice(+el.dataset.g, 1); render(); break; }
+    case 'range': chartRange = el.dataset.v; chartSel = null; render(); break;
+    case 'mile': chartSel = { form: el.dataset.form }; window.scrollTo(0, 0); render(); break;
+    case 'ex-new': modal = { type: 'exercise', id: null, name: '', perArm: false, step: 2.5, start: '', levels: {} }; render(); break;
+    case 'ex-edit': {
+      const c = S.customExercises.find((x) => x.id === el.dataset.id);
+      if (c) { modal = { type: 'exercise', id: c.id, name: c.name, perArm: !!c.perArm, step: c.step || 2.5, start: '', levels: { ...c.levels } }; render(); }
+      break;
+    }
+    case 'ex-hide': {
+      const c = S.customExercises.find((x) => x.id === el.dataset.id);
+      if (c) { c.archived = !c.archived; if (draft) delete draft.items[c.id]; recompute(); await persist(); render(); }
+      break;
+    }
+    case 'xf-arm': modal.perArm = el.dataset.v === '1'; render(); break;
+    case 'xf-step': modal.step = +el.dataset.v; render(); break;
+    case 'mchip': { const k = el.dataset.mc; const n = ((modal.levels[k] || 0) + 1) % 4; if (n) modal.levels[k] = n; else delete modal.levels[k]; render(); break; }
+    case 'xf-save': await saveExercise(); break;
     case 'type': draft.type = el.dataset.type; render(); break;
     case 'finish': await finishSession(); break;
-    case 'close-modal': { const toProfile = modal?.forms?.length; modal = null; if (toProfile) tab = 'profile'; render(); break; }
+    case 'close-modal': {
+      if (modal?.type === 'exercise' && ev.target.closest('.sheet') && !ev.target.closest('button')) break; const toProfile = modal?.forms?.length; modal = null; if (toProfile) tab = 'profile'; render(); break; }
     case 'mode': await setMode(el.dataset.mode); break;
     case 'bmode': bodyMode = el.dataset.mode; render(); break;
     case 'pick-form': {
@@ -481,9 +700,10 @@ document.addEventListener('click', async (ev) => {
 document.addEventListener('change', async (ev) => {
   const t = ev.target;
   if (t.matches('[data-w]')) {
-    const v = parseFloat(t.value);
-    draft.items[t.dataset.w].weight = Number.isFinite(v) && v >= 0 ? v : draft.items[t.dataset.w].weight;
+    const v = parseFloat(t.value), g = draft.items[t.dataset.w].groups[+t.dataset.g];
+    g.weight = Number.isFinite(v) && v >= 0 ? v : g.weight;
     render();
+  } else if (t.matches('[data-lift]')) { liftSel = t.value; liftSelPt = null; render();
   } else if (t.matches('[data-date]')) {
     if (t.value && t.value <= localDate()) draft.date = t.value;
     render();
@@ -500,11 +720,16 @@ document.addEventListener('change', async (ev) => {
     const file = t.files?.[0];
     if (!file) return;
     try {
-      S = store.importJson(await file.text());
+      S = store.importJson(await file.text()); S.customExercises ||= [];
       recompute(); await persist(); draft = null; toast('Backup restored');
     } catch (e) { toast('That file is not a Power Level backup.'); }
     render();
   }
+});
+
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (modal?.type === 'exercise' && t.matches('[data-xf]')) modal[t.dataset.xf] = t.value;
 });
 
 async function startApp() {

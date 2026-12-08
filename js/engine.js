@@ -2,7 +2,7 @@
 // it is replayed from your logs every time, so you can retune TUNING in
 // config.js and nothing in your history is lost.
 
-import { TUNING, EXERCISES, FORMS } from './config.js';
+import { TUNING, EXERCISES, FORMS, buildCustom } from './config.js';
 
 const MS_DAY = 86400000;
 
@@ -28,9 +28,36 @@ export function prNeeded(base, T = TUNING) {
   return base + Math.max(T.prMinKg, base * T.prMinPct);
 }
 
-function formLifts(form, exercises) {
-  if (form.lifts === 'all') return exercises.map((e) => e.id);
-  return form.lifts || [];
+/** Built-in exercises plus your own. */
+export function allExercises(customs = []) {
+  return [...EXERCISES, ...customs.map(buildCustom)];
+}
+
+/**
+ * One exercise entry, old or new shape. New: { id, groups: [{weight, sets, reps}] }
+ * (e.g. 2 sets at 40 and 1 set at 45). Old: { id, weight, sets }.
+ */
+export function normEx(e) {
+  const raw = Array.isArray(e.groups) && e.groups.length ? e.groups : [{ weight: e.weight, sets: e.sets ?? 3, reps: e.reps }];
+  const groups = raw
+    .map((g) => ({ weight: +g.weight || 0, sets: clamp(Math.round(+g.sets || 1), 1, 20), reps: g.reps ?? null }))
+    .filter((g) => g.weight > 0);
+  return {
+    id: e.id,
+    groups,
+    top: groups.reduce((m, g) => Math.max(m, g.weight), 0),
+    sets: groups.reduce((n, g) => n + g.sets, 0),
+  };
+}
+
+/** Which lifts a form checks, and the factor each needs. */
+export function formReqs(form, exercises) {
+  const gates = exercises.filter((x) => !x.custom);
+  const ids = form.lifts === 'all' ? gates.map((x) => x.id) : (form.lifts || []);
+  return ids.map((id) => ({
+    id,
+    factor: form.focus?.ids?.includes(id) ? form.focus.factor : form.liftFactor,
+  }));
 }
 
 /**
@@ -39,7 +66,7 @@ function formLifts(form, exercises) {
  */
 export function computeState(input, opts = {}) {
   const T = opts.tuning || TUNING;
-  const exercises = opts.exercises || EXERCISES;
+  const exercises = opts.exercises || allExercises(input.customExercises);
   const forms = opts.forms || FORMS;
   const byEx = Object.fromEntries(exercises.map((e) => [e.id, e]));
   const { user, today } = input;
@@ -80,6 +107,7 @@ export function computeState(input, opts = {}) {
   const prBase = { ...startLifts };
   const maxLogged = { ...startLifts };
   const lastLogged = {};
+  const lastGroups = {};
   const prCount = {};
   const earned = { base: fromDay(firstDay) };   // formId -> 'YYYY-MM-DD'
   const unlocks = [];             // { formId, date }
@@ -89,14 +117,15 @@ export function computeState(input, opts = {}) {
   let lastDecay = 0;
 
   const meets = (form) => {
-    const need = formLifts(form, exercises).map((id) => {
+    const need = formReqs(form, exercises).filter((r) => byEx[r.id]).map(({ id, factor }) => {
       const ex = byEx[id];
-      const req = requiredWeight(startLifts[id], form.liftFactor, ex.step);
+      const req = requiredWeight(startLifts[id], factor, ex.step);
       const have = maxLogged[id] ?? startLifts[id] ?? 0;
-      return { id, name: ex.name, need: req, have, met: have + 1e-9 >= req };
+      return { id, name: ex.name, need: req, have, met: have + 1e-9 >= req, focus: !!form.focus?.ids?.includes(id) };
     });
     return { lifts: need, ok: need.every((l) => l.met) };
   };
+  const reqOf = (f) => f.requires ?? forms[forms.indexOf(f) - 1]?.id;
 
   for (let d = firstDay; d <= lastDay; d++) {
     if (weekdayMon0(d) === 0 && d > firstDay) {
@@ -117,7 +146,7 @@ export function computeState(input, opts = {}) {
       weekTrain += 1;
       for (const s of todays) {
         // Stronger lifts make every session worth more; a plateau stalls it.
-        const ratios = exercises.filter((e) => startLifts[e.id] > 0)
+        const ratios = exercises.filter((e) => !e.custom && startLifts[e.id] > 0)
           .map((e) => Math.max(1, (maxLogged[e.id] ?? startLifts[e.id]) / startLifts[e.id]));
         const strength = ratios.length ? Math.pow(ratios.reduce((a, b) => a + b, 0) / ratios.length, T.strengthExp) : 1;
         const mult = (1 + Math.min(T.streakCap, T.streakStep * streak)) * strength;
@@ -127,29 +156,30 @@ export function computeState(input, opts = {}) {
           gain = T.homeGain;
         } else {
           gain = T.sessionBase;
-          for (const e of s.exercises || []) {
-            const def = byEx[e.id];
-            if (!def || !(e.weight > 0)) continue;
-            const sets = clamp(e.sets ?? 3, 1, 10);
-            gain += T.exercisePower * clamp(sets / 3, 0.5, 1.5);
-            const base = prBase[e.id] ?? e.weight;
+          for (const raw of s.exercises || []) {
+            const def = byEx[raw.id];
+            const e = normEx(raw);
+            if (!def || !(e.top > 0)) continue;
+            gain += T.exercisePower * clamp(e.sets / 3, 0.5, 1.5);
+            const base = prBase[e.id] ?? e.top;
             if (prBase[e.id] === undefined) {
-              prBase[e.id] = e.weight;            // first ever number: baseline, no PR
+              prBase[e.id] = e.top;               // first ever number: baseline, no PR
             } else {
               const jump = Math.max(T.prMinKg, base * T.prMinPct);
-              if (e.weight >= base + jump - 1e-9) {
-                const pct = ((e.weight - base) / base) * 100;
+              if (e.top >= base + jump - 1e-9) {
+                const pct = ((e.top - base) / base) * 100;
                 const n = prCount[e.id] || 0;
                 const fade = Math.max(T.prFloor, 1 / (1 + T.prFade * n));
                 const bonus = (T.prBase + T.prPerPct * Math.min(T.prPctCap, pct)) * fade;
                 gain += bonus;
-                prs.push({ id: e.id, weight: e.weight, prev: base, bonus: bonus * mult });
-                prBase[e.id] = e.weight;
+                prs.push({ id: e.id, weight: e.top, prev: base, bonus: bonus * mult });
+                prBase[e.id] = e.top;
                 prCount[e.id] = n + 1;
               }
             }
-            maxLogged[e.id] = Math.max(maxLogged[e.id] ?? 0, e.weight);
-            lastLogged[e.id] = e.weight;
+            maxLogged[e.id] = Math.max(maxLogged[e.id] ?? 0, e.top);
+            lastLogged[e.id] = e.top;
+            lastGroups[e.id] = e.groups;
           }
         }
         gain *= mult;
@@ -170,15 +200,19 @@ export function computeState(input, opts = {}) {
     if (power > peak) peak = power;
     if (crossed9000 === null && power >= 9000) crossed9000 = fromDay(d);
 
-    // unlocks, in order
-    for (let i = 1; i < forms.length; i++) {
-      const f = forms[i];
-      if (earned[f.id]) continue;
-      if (!earned[forms[i - 1].id]) break;
-      if (power >= f.power && meets(f).ok) {
-        earned[f.id] = fromDay(d);
-        unlocks.push({ formId: f.id, date: fromDay(d) });
-      } else break;
+    // unlocks: a form opens once the form it requires is earned, power is high enough and its lifts are met
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const f of forms) {
+        if (earned[f.id]) continue;
+        const req = reqOf(f);
+        if (!req || !earned[req]) continue;
+        if (power >= f.power && meets(f).ok) {
+          earned[f.id] = fromDay(d);
+          unlocks.push({ formId: f.id, date: fromDay(d) });
+          changed = true;
+        }
+      }
     }
     timeline.push({ day: d, power });
   }
@@ -187,26 +221,33 @@ export function computeState(input, opts = {}) {
   for (const f of forms) {
     accessible[f.id] = !!earned[f.id] && (f.id === 'base' || power >= f.power * T.dormantRatio);
   }
+  // the form shown by default: the strongest one you can use (latest earned wins a tie)
   let top = forms[0];
-  for (const f of forms) if (accessible[f.id]) top = f;
+  for (const f of forms) {
+    if (!accessible[f.id]) continue;
+    if (f.power > top.power || (f.power === top.power && (earned[f.id] || '') >= (earned[top.id] || ''))) top = f;
+  }
   const wanted = input.settings?.avatarForm;
   const shown = wanted && accessible[wanted] ? forms.find((f) => f.id === wanted) : top;
 
-  const nextForm = forms.find((f) => !earned[f.id]) || null;
-  let next = null;
-  if (nextForm) {
-    const prev = forms[forms.indexOf(nextForm) - 1];
-    const m = meets(nextForm);
-    const from = prev ? prev.power : 0;
-    next = {
-      form: nextForm,
-      powerNeed: nextForm.power,
-      powerPct: clamp((power - from) / (nextForm.power - from), 0, 1),
-      lifts: m.lifts,
-      liftsMet: m.lifts.filter((l) => l.met).length,
-      powerMet: power >= nextForm.power,
-    };
-  }
+  // everything you could unlock next (several at once when a path splits)
+  const nexts = forms
+    .filter((f) => !earned[f.id] && earned[reqOf(f)])
+    .map((f) => {
+      const prev = forms.find((x) => x.id === reqOf(f));
+      const m = meets(f);
+      const from = prev ? prev.power : 0;
+      return {
+        form: f,
+        powerNeed: f.power,
+        powerPct: clamp((power - from) / Math.max(1, f.power - from), 0, 1),
+        lifts: m.lifts,
+        liftsMet: m.lifts.filter((l) => l.met).length,
+        powerMet: power >= f.power,
+      };
+    })
+    .sort((a, b) => a.powerNeed - b.powerNeed);
+  const next = nexts[0] || null;
 
   const mode = modeOn(lastDay);
   const decaying = mode !== 'hold' && idle > T.graceDays;
@@ -214,8 +255,8 @@ export function computeState(input, opts = {}) {
     power, peak, idle, streak, mode, decaying,
     decayToday: lastDecay,
     graceLeft: Math.max(0, T.graceDays - idle),
-    earned, accessible, top, shown, next, unlocks, crossed9000,
-    maxLogged, lastLogged, prBase, prCount, sessionResults, timeline, forms,
+    earned, accessible, top, shown, next, nexts, unlocks, crossed9000,
+    maxLogged, lastLogged, lastGroups, prBase, prCount, sessionResults, timeline, forms,
   };
 }
 
@@ -254,7 +295,7 @@ export function muscleLoad(sessions, now = new Date(), opts = {}) {
     for (const e of s.exercises || []) {
       const def = byEx[e.id];
       if (!def) continue;
-      const sets = clamp(e.sets ?? 3, 1, 10);
+      const sets = clamp(normEx(e).sets, 1, 12);
       for (const [m, a] of Object.entries(def.m)) {
         volume[m] = (volume[m] || 0) + sets * a;
         if (!lastWorked[m] || s.date > lastWorked[m]) lastWorked[m] = s.date;

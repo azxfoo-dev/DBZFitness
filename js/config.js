@@ -76,10 +76,31 @@ export const MUSCLES = {
   ham_bf: 'Outer hamstring', ham_st: 'Inner hamstring', calves: 'Calves',
 };
 
+// Muscle picker for your own exercises: how hard a muscle works, and what it counts for.
+export const LEVEL_NAMES = { 1: 'Primary', 2: 'Secondary', 3: 'Tertiary' };
+export const LEVEL_VALUES = { 1: 1, 2: 0.5, 3: 0.25 };
+export const MUSCLE_GROUPS = [
+  ['Upper body', ['pec_major', 'serratus', 'delt_front', 'delt_side', 'delt_rear', 'biceps', 'triceps',
+    'forearm_flex', 'forearm_ext', 'trap_upper', 'trap_mid', 'rhomboids', 'teres', 'lats']],
+  ['Core', ['abs', 'obliques', 'erectors']],
+  ['Lower body', ['glutes', 'quad_rf', 'quad_vl', 'quad_vm', 'adductors', 'ham_bf', 'ham_st', 'calves', 'tibialis']],
+];
+
+/** Turn a saved custom exercise ({id,name,step,perArm,levels}) into a full exercise. */
+export function buildCustom(c) {
+  const m = {};
+  for (const [muscle, lvl] of Object.entries(c.levels || {})) if (LEVEL_VALUES[lvl]) m[muscle] = LEVEL_VALUES[lvl];
+  return { id: c.id, name: c.name, step: c.step || 2.5, perArm: !!c.perArm, archived: !!c.archived, custom: true, levels: c.levels || {}, m };
+}
+
 // power: power level needed. liftFactor: share of your starting weight you must have
 // lifted (best logged). lifts: which exercises are checked ('all' or a list).
+// focus: lifts that need a different factor than the rest (used by the peak forms).
+// requires: the form you must have first (defaults to the one above it in this list).
+// alt: a side path with the same power as its sibling but a different lift focus.
 // Visuals: aura colours, eye colour, hair (colour, spikes, length, droop, sparks).
 // Thresholds below come from tools/simulate.mjs (typical lifter, ~3.5 sessions a week).
+// Your own exercises never gate a form; only the built-in lifts above do.
 export const FORMS = [
   { id: 'base', name: 'Base Form', power: 0, liftFactor: 0, lifts: [],
     aura: '#8d96b0', aura2: '#5b6380', eyes: '#c9cfe0', eyeGlow: 0.3,
@@ -118,10 +139,31 @@ export const FORMS = [
   { id: 'ui_sign', name: 'Ultra Instinct Sign', power: 2030000, liftFactor: 1.55, lifts: 'all',
     aura: '#b8c6ff', aura2: '#6f86d6', eyes: '#dfe6ff', eyeGlow: 1,
     hair: { color: '#9fb0e8', spikes: 8, length: 1.5, droop: 0 }, sparks: 1 },
-  { id: 'ui', name: 'Ultra Instinct', power: 2360000, liftFactor: 1.6, lifts: 'all',
+  { id: 'ui', name: 'Ultra Instinct', power: 2360000, liftFactor: 1.6, lifts: 'all', requires: 'ui_sign',
+    tag: 'Balanced: every lift',
     aura: '#e4ebff', aura2: '#8da2ff', eyes: '#f4f7ff', eyeGlow: 1,
     hair: { color: '#dfe6ff', spikes: 8, length: 1.55, droop: 0 }, sparks: 1 },
-  { id: 'ui_mastered', name: 'Mastered Ultra Instinct', power: 2580000, liftFactor: 1.65, lifts: 'all',
+  { id: 'ultimate', name: 'Ultimate', alt: true, power: 2360000, liftFactor: 1.35, lifts: 'all', requires: 'ui_sign',
+    focus: { ids: ['chest_row', 'lat_pulldown', 'hammer_curl'], factor: 1.9 },
+    tag: 'Pull focus: back and biceps',
+    aura: '#d9ecff', aura2: '#6aa6ff', eyes: '#ffffff', eyeGlow: 1,
+    hair: { color: '#2a3150', spikes: 9, length: 1.7, droop: 0 }, sparks: 2 },
+  { id: 'beast', name: 'Beast', alt: true, power: 2360000, liftFactor: 1.35, lifts: 'all', requires: 'ui_sign',
+    focus: { ids: ['bench', 'chest_fly', 'shoulder_press', 'tricep_pushdown'], factor: 1.9 },
+    tag: 'Push focus: chest, shoulders, triceps',
+    aura: '#ff3b5c', aura2: '#7a0f2a', eyes: '#ff7a8f', eyeGlow: 1,
+    hair: { color: '#f4f6ff', spikes: 9, length: 2.1, droop: 1 }, sparks: 3 },
+  { id: 'ssb_evo', name: 'Super Saiyan Blue Evolution', alt: true, power: 2360000, liftFactor: 1.35, lifts: 'all', requires: 'ui_sign',
+    focus: { ids: ['leg_ext', 'ham_curl', 'cable_crunch'], factor: 2.1 },
+    tag: 'Legs and core focus',
+    aura: '#2f8bff', aura2: '#4b2bd6', eyes: '#d6f1ff', eyeGlow: 1,
+    hair: { color: '#2f8bff', spikes: 8, length: 1.9, droop: 0 }, sparks: 2 },
+  { id: 'ultra_ego', name: 'Ultra Ego', alt: true, power: 2360000, liftFactor: 1.35, lifts: 'all', requires: 'ui_sign',
+    focus: { ids: ['lateral_raise', 'shoulder_press', 'hammer_curl', 'tricep_pushdown'], factor: 1.9 },
+    tag: 'Arms and shoulders focus',
+    aura: '#a24bff', aura2: '#4a1a8f', eyes: '#ffb3f0', eyeGlow: 1,
+    hair: { color: '#2b1745', spikes: 8, length: 1.6, droop: 0 }, sparks: 2 },
+  { id: 'ui_mastered', name: 'Mastered Ultra Instinct', power: 2580000, liftFactor: 1.65, lifts: 'all', requires: 'ui',
     aura: '#ffffff', aura2: '#aebcff', eyes: '#ffffff', eyeGlow: 1,
     hair: { color: '#f2f5ff', spikes: 9, length: 1.8, droop: 1 }, sparks: 2 },
 ];
