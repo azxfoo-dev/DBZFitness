@@ -80,5 +80,5 @@ It is built so this is a swap, not a rewrite:
 
 - **Varying weights**: each exercise in the Log can hold several weight groups (sets x reps at a weight). The heaviest group sets the PR; every set counts toward volume.
 - **Your own exercises**: Log or Settings, "+ Add exercise". Pick primary, secondary and tertiary muscles (full, half, quarter credit). They earn PRs and light up the body chart but never gate a form. Hide instead of delete to keep history.
-- **Ultra Instinct paths**: Ultimate (pull), Beast (push), Super Saiyan Blue Evolution (legs and core) and Ultra Ego (arms and shoulders) share Ultra Instinct's power level with different lift targets. Unlock any or all.
+- **Form tiers with choices**: Grade 4 or Mastered Super Saiyan; Super Saiyan 3 or Ultimate; Blue Kaioken or Blue Evolution; Mastered Ultra Instinct, Ultra Ego or Beast. Options in a tier share one power level but ask for different lifts (balanced, pull, legs and core, push, arms and shoulders). Earn any one to move on; earn them all if you like.
 - **Progress tab**: power over time with numbered form-unlock markers and PR ticks, a milestones list, and a per-exercise lift history.

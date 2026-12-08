@@ -93,14 +93,14 @@ assert.equal(cl.volume.delt_side, 4); assert.equal(cl.volume.delt_rear, 1);
 const withC = cin(many, { today: '2027-01-09' });
 assert.ok(withC.earned.kaioken, 'custom exercises do not block forms');
 
-// 12. Peak forms: one path splits into five, same power, different lifts
+// 12. Peak forms: the last tier splits into three, same power, different lifts
 import { FORMS } from '../js/config.js';
 const peaks = FORMS.filter((f) => f.requires === 'ui_sign');
-assert.equal(peaks.length, 5);
+assert.equal(peaks.length, 3);
 assert.ok(peaks.every((f) => f.power === peaks[0].power));
 const reqSig = (f) => JSON.stringify(formReqs(f, allExercises()).map((r) => [r.id, r.factor]));
-assert.equal(new Set(peaks.map(reqSig)).size, 5, 'every path asks for something different');
-// strong across the board (1.9x) and extra strong on pulls (2.4x): Balanced and Pull open, the rest stay locked
+assert.equal(new Set(peaks.map(reqSig)).size, 3, 'every path asks for something different');
+// strong across the board (1.9x) and extra strong on pulls (2.4x): 
 const strong = Object.fromEntries(Object.entries(startLifts).map(([k, v]) => [k, v * 1.9]));
 for (const id of ['chest_row', 'lat_pulldown', 'hammer_curl']) strong[id] = startLifts[id] * 2.4;
 const mk = (d, weights) => ({ id: 'p' + d, date: fromDay(d), loggedAt: fromDay(d) + 'T10:00:00', type: 'gym',
@@ -110,9 +110,11 @@ const heavy = Array.from({ length: 700 }, (_, i) => mk(start + i, strong));
 const tuned = { ...TUNING, sessionBase: 60000 };           // reach the power level quickly
 const ps = computeState({ user, sessions: heavy, holds: [], today: fromDay(start + 699), settings: {} }, { tuning: tuned });
 assert.ok(ps.earned.ui_sign, 'reached the split');
-assert.ok(ps.earned.ui && ps.earned.ultimate, 'balanced and pull paths both open: you can have several');
-assert.ok(ps.earned.ui_mastered, 'mastered follows the balanced path');
-assert.ok(!ps.earned.beast && !ps.earned.ssb_evo && !ps.earned.ultra_ego, 'push, legs and arms paths stay locked');
+assert.ok(ps.earned.ui_mastered, 'balanced final form earned');
+assert.ok(ps.earned.ssj_g4 && ps.earned.ssj_mastered && ps.earned.ssj3 && ps.earned.ultimate && ps.earned.ssb_kk, 'earlier tiers: both options can be earned');
+assert.ok(!ps.earned.beast && !ps.earned.ultra_ego && !ps.earned.ssb_evo, 'harder focus options stay locked');
+// any one option of a tier unlocks the next tier
+assert.ok(ps.earned.ssj2 && ps.earned.ssj4 && ps.earned.ui_sign);
 const nb = ps.nexts.find((n) => n.form.id === 'beast');
 assert.ok(nb && nb.powerMet && nb.liftsMet < nb.lifts.length, 'locked paths are offered with their lift progress');
 const top = ps.top;

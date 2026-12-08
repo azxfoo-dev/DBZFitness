@@ -125,7 +125,8 @@ export function computeState(input, opts = {}) {
     });
     return { lifts: need, ok: need.every((l) => l.met) };
   };
-  const reqOf = (f) => f.requires ?? forms[forms.indexOf(f) - 1]?.id;
+  const reqOf = (f) => [].concat(f.requires ?? forms[forms.indexOf(f) - 1]?.id ?? []);
+  const reqMet = (f) => reqOf(f).some((id) => earned[id]);
 
   for (let d = firstDay; d <= lastDay; d++) {
     if (weekdayMon0(d) === 0 && d > firstDay) {
@@ -205,8 +206,7 @@ export function computeState(input, opts = {}) {
       changed = false;
       for (const f of forms) {
         if (earned[f.id]) continue;
-        const req = reqOf(f);
-        if (!req || !earned[req]) continue;
+        if (!reqMet(f)) continue;
         if (power >= f.power && meets(f).ok) {
           earned[f.id] = fromDay(d);
           unlocks.push({ formId: f.id, date: fromDay(d) });
@@ -232,11 +232,10 @@ export function computeState(input, opts = {}) {
 
   // everything you could unlock next (several at once when a path splits)
   const nexts = forms
-    .filter((f) => !earned[f.id] && earned[reqOf(f)])
+    .filter((f) => !earned[f.id] && reqMet(f))
     .map((f) => {
-      const prev = forms.find((x) => x.id === reqOf(f));
       const m = meets(f);
-      const from = prev ? prev.power : 0;
+      const from = Math.max(0, ...forms.filter((x) => reqOf(f).includes(x.id)).map((x) => x.power));
       return {
         form: f,
         powerNeed: f.power,
