@@ -121,3 +121,20 @@ const top = ps.top;
 assert.ok(top.id === 'ui_mastered', 'default avatar is the strongest form');
 
 console.log('engine tests passed');
+
+// 13. AI muscle lookup (mocked Gemini)
+import { lookupExercise, parseResult, buildPrompt } from '../js/ai.js';
+const reply = (obj, ok = true, status = 200) => async () => ({ ok, status, json: async () => obj });
+const gem = (t) => ({ candidates: [{ content: { parts: [{ text: t }] } }] });
+const r1 = await lookupExercise('Incline dumbbell press', { apiKey: 'k', fetchImpl: reply(gem('```json\n{"levels":{"pec_major":1,"delt_front":2,"triceps":3,"fake_muscle":1,"abs":9},"perArm":true,"step":2,"note":"Press."}\n```')) });
+assert.deepEqual(r1.levels, { pec_major: 1, delt_front: 2, triceps: 3 }, 'unknown muscles and bad levels are dropped');
+assert.equal(r1.perArm, true); assert.equal(r1.step, 2);
+assert.throws(() => parseResult('{"error":"not an exercise"}'), /not an exercise/);
+assert.throws(() => parseResult('{"levels":{"x":1}}'), /known muscles/);
+await assert.rejects(lookupExercise('x', { apiKey: 'k', fetchImpl: reply({ error: { message: 'API key not valid' } }, false, 400) }), /rejected the API key/);
+await assert.rejects(lookupExercise('x', { apiKey: 'k', fetchImpl: reply({}, false, 429) }), /quota/);
+await assert.rejects(lookupExercise('x', { apiKey: '', fetchImpl: reply({}) }), /API key/);
+let seen; await lookupExercise('Leg press', { apiKey: 'KEY', model: 'm1', fetchImpl: async (u, o) => { seen = { u, o }; return { ok: true, json: async () => gem('{"levels":{"quad_rf":1}}') }; } });
+assert.ok(seen.u.includes('/models/m1:generateContent') && seen.o.headers['x-goog-api-key'] === 'KEY' && !seen.u.includes('KEY'), 'key goes in a header, not the URL');
+assert.ok(buildPrompt('Leg press').includes('quad_rf'));
+console.log('ai tests passed');

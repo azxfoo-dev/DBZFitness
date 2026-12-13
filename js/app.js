@@ -1,6 +1,7 @@
 import { TUNING, EXERCISES, MUSCLES, FORMS, OVER_9000, LEVEL_NAMES, MUSCLE_GROUPS, buildCustom } from './config.js';
 import { computeState, previewGain, muscleLoad, localDate, toDay, fromDay, prNeeded, allExercises, normEx } from './engine.js';
 import { lineChart, short, dateLabel } from './charts.js';
+import { lookupExercise, getKey, setKey, getModel, setModel, DEFAULT_MODEL, levelSummary } from './ai.js';
 import { createLocalStorage, createMemoryStorage, emptyState, currentUserId } from './storage.js';
 import { avatarSVG, badgeSVG } from './avatar.js';
 import { bodySVG } from './anatomy.js';
@@ -480,6 +481,13 @@ function viewSettings() {
       <button class="btn ghost" data-act="ex-new" style="margin-top:10px">+ Add exercise</button>
     </div>
     <div class="card stack">
+      <div class="card-head"><h2>AI exercise lookup</h2><span class="label">${getKey() ? 'Key saved' : 'Off'}</span></div>
+      <p class="muted small">Optional. With your own Google Gemini API key, new exercises fill in their muscles from just a name. The key stays on this phone (it is not in your backups) and is sent only to Google.</p>
+      <div class="field"><label for="st-key">Gemini API key</label><input id="st-key" type="password" autocomplete="off" placeholder="${getKey() ? 'Saved. Paste a new key to replace' : 'Paste key'}" data-aikey></div>
+      <div class="field"><label for="st-model">Model</label><input id="st-model" type="text" value="${esc(getModel())}" data-aimodel autocapitalize="off" autocorrect="off"></div>
+      ${getKey() ? '<button class="btn ghost" data-act="ai-clear">Remove saved key</button>' : ''}
+    </div>
+    <div class="card stack">
       <div class="card-head"><h2>Your data</h2></div>
       <p class="muted small">Everything is stored on this phone. Export a backup now and then, and before switching phones.</p>
       <button class="btn ghost" data-act="export">Export backup</button>
@@ -524,6 +532,11 @@ function viewModal() {
     return `<div class="scrim" data-act="close-modal"><div class="sheet" role="dialog" aria-modal="true" aria-label="${x.id ? 'Edit' : 'Add'} exercise" data-stop>
       <div class="card-head"><h2>${x.id ? 'Edit exercise' : 'New exercise'}</h2><button class="linkbtn" data-act="close-modal">Cancel</button></div>
       <div class="field"><label for="xf-name">Name</label><input id="xf-name" type="text" value="${esc(x.name)}" data-xf="name" placeholder="e.g. Incline dumbbell press" autocomplete="off"></div>
+      <div class="ai-box">
+        ${getKey() ? '' : `<div class="field"><label for="xf-key">Gemini API key</label><input id="xf-key" type="password" autocomplete="off" placeholder="Paste your key to enable AI lookup" data-aikey></div>`}
+        <button class="btn ghost" data-act="xf-ai" ${x.aiBusy || !x.name.trim() ? 'disabled' : ''}>${x.aiBusy ? 'Researching…' : 'Research muscles with AI'}</button>
+        ${x.aiNote ? `<p class="small ai-note">${esc(x.aiNote)}</p>` : '<p class="muted small">Type the name, then tap this to fill in the muscles, per-arm and weight step. You can change anything it picks.</p>'}
+      </div>
       <div class="field"><label>Weight is</label><div class="seg"><button data-act="xf-arm" data-v="0" aria-pressed="${!x.perArm}">Total</button><button data-act="xf-arm" data-v="1" aria-pressed="${x.perArm}">Per arm</button></div></div>
       <div class="field"><label>Weight steps (kg)</label><div class="seg">${[1, 2, 2.5, 5].map((v) => `<button data-act="xf-step" data-v="${v}" aria-pressed="${x.step === v}">${v}</button>`).join('')}</div></div>
       ${x.id ? '' : `<div class="field"><label for="xf-start">Starting weight (kg)</label><input id="xf-start" type="number" inputmode="decimal" min="0" step="any" value="${esc(x.start)}" data-xf="start"></div>`}
@@ -587,11 +600,26 @@ async function finishSession() {
   render();
 }
 
+async function runAi() {
+  const x = modal;
+  if (!getKey()) { toast('Paste your Gemini API key first'); render(); return; }
+  x.aiBusy = true; x.aiNote = ''; render();
+  try {
+    const r = await lookupExercise(x.name);
+    if (modal !== x) return;
+    x.levels = r.levels; x.perArm = r.perArm; x.step = r.step;
+    x.aiNote = `AI: ${r.note ? r.note + ' ' : ''}${levelSummary(r.levels)}.`;
+  } catch (e) { if (modal === x) { x.aiNote = ''; toast(e.message); } }
+  if (modal === x) { x.aiBusy = false; render(); }
+  return modal === x && Object.keys(x.levels).length > 0;
+}
+
 async function saveExercise() {
   const x = modal;
   const name = x.name.trim();
   if (!name) { toast('Give the exercise a name'); render(); return; }
-  if (!Object.keys(x.levels).length) { toast('Pick at least one muscle'); render(); return; }
+  if (!Object.keys(x.levels).length && getKey()) { if (!(await runAi())) return; }
+  if (!Object.keys(x.levels).length) { toast('Pick at least one muscle, or add a Gemini key'); render(); return; }
   if (x.id) {
     const c = S.customExercises.find((e) => e.id === x.id);
     Object.assign(c, { name, perArm: x.perArm, step: x.step, levels: x.levels });
@@ -669,7 +697,9 @@ document.addEventListener('click', async (ev) => {
     case 'xf-arm': modal.perArm = el.dataset.v === '1'; render(); break;
     case 'xf-step': modal.step = +el.dataset.v; render(); break;
     case 'mchip': { const k = el.dataset.mc; const n = ((modal.levels[k] || 0) + 1) % 4; if (n) modal.levels[k] = n; else delete modal.levels[k]; render(); break; }
+    case 'xf-ai': await runAi(); break;
     case 'xf-save': await saveExercise(); break;
+    case 'ai-clear': setKey(''); toast('API key removed from this phone'); render(); break;
     case 'type': draft.type = el.dataset.type; render(); break;
     case 'finish': await finishSession(); break;
     case 'close-modal': {
@@ -703,6 +733,10 @@ document.addEventListener('change', async (ev) => {
     const v = parseFloat(t.value), g = draft.items[t.dataset.w].groups[+t.dataset.g];
     g.weight = Number.isFinite(v) && v >= 0 ? v : g.weight;
     render();
+  } else if (t.matches('[data-aikey]')) {
+    if (t.value.trim()) { setKey(t.value); t.value = ''; toast('Key saved on this phone'); }
+    render();
+  } else if (t.matches('[data-aimodel]')) { setModel(t.value.trim() || DEFAULT_MODEL); toast('Model saved'); render();
   } else if (t.matches('[data-lift]')) { liftSel = t.value; liftSelPt = null; render();
   } else if (t.matches('[data-date]')) {
     if (t.value && t.value <= localDate()) draft.date = t.value;
