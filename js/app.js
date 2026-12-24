@@ -20,6 +20,7 @@ let modal = null;
 let toastMsg = null, toastTimer = null;
 let confirmDel = null, confirmReset = false;
 let setupVals = null;
+let progTab = 'charts';
 let chartRange = '90', chartSel = null, liftSel = null, liftSelPt = null;
 
 // ---------- helpers ----------
@@ -402,6 +403,44 @@ function liftChart() {
   </div>`;
 }
 
+function prView() {
+  const day = (d) => dateLabel(toDay(d), 0, true);
+  const sorted = [...S.sessions].sort((a, b) => (a.date + (a.loggedAt || '')).localeCompare(b.date + (b.loggedAt || '')));
+  const all = [], bestOn = {}, top = {};
+  for (const s of sorted) {
+    for (const raw of s.exercises || []) {
+      const e = normEx(raw);
+      if (e.top > (top[e.id] ?? S.user.startLifts[e.id] ?? 0)) { top[e.id] = e.top; bestOn[e.id] = s.date; }
+    }
+    for (const pr of C.sessionResults[s.id]?.prs || []) {
+      const hit = (s.exercises || []).find((x) => x.id === pr.id);
+      const g = hit && normEx(hit).groups.find((x) => x.weight === pr.weight);
+      all.push({ ...pr, date: s.date, reps: g?.reps ? `${g.sets}×${g.reps}` : '' });
+    }
+  }
+  all.reverse();
+
+  const records = exList().map((e) => {
+    const start = S.user.startLifts[e.id];
+    const best = C.maxLogged[e.id] ?? start;
+    return `<div class="lrow">
+      <span class="n">${esc(e.name)}</span><span class="v">${kg(best)} kg${e.perArm ? ' per arm' : ''}</span>
+      <span class="muted small">${bestOn[e.id] ? `Set ${day(bestOn[e.id])}` : 'Starting weight, not beaten yet'}</span>
+      <span class="muted small" style="text-align:right">${best > start ? '+' + kg(best - start) + ' kg' : '—'}</span>
+    </div>`;
+  }).join('');
+
+  const log = all.map((p) => `<div class="hrow">
+      <span class="d">${esc(exById[p.id]?.name || p.id)}</span>
+      <span class="g">${kg(p.prev)} → ${kg(p.weight)} kg</span>
+      <div class="x muted small">${day(p.date)}${p.reps ? ` · ${p.reps}` : ''} · +${fmt(p.bonus)} power</div>
+    </div>`).join('');
+
+  return `<div class="card"><div class="card-head"><h2>Current records</h2><span class="label">Heaviest logged</span></div>${records}</div>
+    <div class="card"><div class="card-head"><h2>PR history</h2><span class="label">${all.length} total</span></div>
+      <div class="hist">${log || '<div class="empty">No PRs yet. Beat a starting weight by 0.5 kg or 2.5%, whichever is bigger.</div>'}</div></div>`;
+}
+
 function viewLifts() {
   const nx = C.nexts[0];
   const need = nx ? Object.fromEntries(nx.lifts.map((l) => [l.id, l])) : {};
@@ -428,6 +467,12 @@ function viewLifts() {
     </div>`;
   }).join('');
 
+  const toggle = `<div class="seg" role="group" aria-label="Progress view">
+      <button data-act="ptab" data-v="charts" aria-pressed="${progTab === 'charts'}">Charts</button>
+      <button data-act="ptab" data-v="prs" aria-pressed="${progTab === 'prs'}">PRs</button>
+    </div>`;
+  if (progTab === 'prs') return `<div class="view">${toggle}${prView()}</div>`;
+
   const pc = powerChart();
   const byDay = Object.fromEntries(C.timeline.map((p) => [p.day, p.power]));
   const miles = [...C.unlocks].map((u, i) => ({ ...u, n: i + 1 })).reverse().map((u) => {
@@ -438,6 +483,7 @@ function viewLifts() {
   }).join('');
 
   return `<div class="view">
+    ${toggle}
     <div class="card">
       <div class="card-head"><h2>Power over time</h2><span class="label">${fmt(C.power)} now · peak ${fmt(C.peak)}</span></div>
       <div class="seg" role="group" aria-label="Chart range">${RANGES.map(([v, l]) => `<button data-act="range" data-v="${v}" aria-pressed="${chartRange === v}">${l}</button>`).join('')}</div>
@@ -681,6 +727,7 @@ document.addEventListener('click', async (ev) => {
       gs.push({ weight: +(last.weight + exById[id].step).toFixed(2), sets: 1, reps: last.reps }); render(); break;
     }
     case 'gdel': { const gs = draft.items[id].groups; if (gs.length > 1) gs.splice(+el.dataset.g, 1); render(); break; }
+    case 'ptab': progTab = el.dataset.v; window.scrollTo(0, 0); render(); break;
     case 'range': chartRange = el.dataset.v; chartSel = null; render(); break;
     case 'mile': chartSel = { form: el.dataset.form }; window.scrollTo(0, 0); render(); break;
     case 'ex-new': modal = { type: 'exercise', id: null, name: '', perArm: false, step: 2.5, start: '', levels: {} }; render(); break;
