@@ -49,8 +49,8 @@ assert.ok(home.power > p0 && home.idle === 4);
 // 7. Forms: Kaioken needs power AND lifts; extra lifts alone do nothing
 assert.equal(requiredWeight(40, 0.9, 2.5), 37.5);
 assert.equal(requiredWeight(6, 1.1, 1), 7);
-const many = Array.from({ length: 6 }, (_, i) => sess(fromDay(toDay('2027-01-04') + i), ex()));
-const k = run(many, '2027-01-09');
+const many = Array.from({ length: 10 }, (_, i) => sess(fromDay(toDay('2027-01-04') + i), ex()));
+const k = run(many, '2027-01-13');
 assert.ok(k.earned.kaioken && k.accessible.kaioken, 'kaioken earned');
 
 // 8. Dormant: a long break drops below the form's retention power, but the badge stays
@@ -90,7 +90,7 @@ const cs = cin([sess('2027-01-04', [{ id: 'x-cable', groups: [{ weight: 6, sets:
 assert.equal(cs.sessionResults['s2027-01-04'].prs.length, 1, 'custom lift can PR');
 const cl = muscleLoad([sess('2027-01-12', [{ id: 'x-cable', weight: 6, sets: 4 }])], new Date('2027-01-12T11:00:00'), { exercises: allExercises([cust]) });
 assert.equal(cl.volume.delt_side, 4); assert.equal(cl.volume.delt_rear, 1);
-const withC = cin(many, { today: '2027-01-09' });
+const withC = cin(many, { today: '2027-01-13' });
 assert.ok(withC.earned.kaioken, 'custom exercises do not block forms');
 
 // 12. Peak forms: the last tier splits into three, same power, different lifts
@@ -146,3 +146,10 @@ const tried = [];
 await lookupExercise('Leg press', { apiKey: 'k', model: 'nope', fetchImpl: async (u) => { tried.push(u.split('/models/')[1]); return tried.length === 1 ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, json: async () => gem('{"levels":{"quad_rf":1}}') }; } });
 assert.deepEqual(tried, ['nope:generateContent', 'gemini-3.5-flash-lite:generateContent']);
 console.log('model fallback tests passed');
+
+// 15. power follows sets, not the number of exercises
+const one = (exs) => computeState({ user, sessions: [{ id: 'v', date: '2027-01-04', loggedAt: '2027-01-04T10:00:00', type: 'gym', exercises: exs }], holds: [], today: '2027-01-04', settings: {} }).sessionResults.v.gain;
+const w = startLifts.bench, f = startLifts.chest_fly;
+assert.equal(one([{ id: 'bench', weight: w, sets: 6 }]), one([{ id: 'bench', weight: w, sets: 3 }, { id: 'chest_fly', weight: f, sets: 3 }]));
+assert.equal(one([{ id: 'bench', weight: w, sets: 9 }]) - one([{ id: 'bench', weight: w, sets: 3 }]), 6 * TUNING.setPower);
+console.log('volume tests passed');

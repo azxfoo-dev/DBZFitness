@@ -5,9 +5,9 @@ export const TUNING = {
   weeklyTarget: 3,        // sessions per week that keep the streak bonus alive
 
   // Power earned per session
-  sessionBase: 2000,
-  exercisePower: 300,     // per exercise logged (scaled by sets / 3, clamped 0.5-1.5)
-  homeGain: 2200,         // a home / travel workout (no exercise detail)
+  sessionBase: 1000,
+  setPower: 145,          // per set logged, so power follows training volume
+  homeGain: 1500,         // a home / travel workout (no exercise detail)
 
   // PRs: weight must beat the last PR by max(prMinKg, prMinPct of it)
   prMinKg: 0.5,

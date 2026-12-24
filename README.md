@@ -84,3 +84,4 @@ It is built so this is a swap, not a rewrite:
 - **Progress tab**: power over time with numbered form-unlock markers and PR ticks, a milestones list, and a per-exercise lift history.
 - **AI muscle lookup (optional)**: paste your own Google Gemini API key (Settings, or in the Add exercise sheet) and type just a name; Gemini fills in primary/secondary/tertiary muscles, per-arm and weight step, and you can edit the result. The key is kept only in this phone's browser storage (not in backups) and is sent only to Google. Model name is editable in Settings (default gemini-3.5-flash-lite).
 - **PRs view**: Progress tab, PRs toggle: current record per exercise and every PR with date.
+- **Power from volume**: a gym session earns 1,000 plus 145 per set (before streak/strength multipliers and PR bonuses). Home workout: 1,500.
