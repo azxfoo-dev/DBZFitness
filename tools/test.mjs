@@ -138,3 +138,11 @@ let seen; await lookupExercise('Leg press', { apiKey: 'KEY', model: 'm1', fetchI
 assert.ok(seen.u.includes('/models/m1:generateContent') && seen.o.headers['x-goog-api-key'] === 'KEY' && !seen.u.includes('KEY'), 'key goes in a header, not the URL');
 assert.ok(buildPrompt('Leg press').includes('quad_rf'));
 console.log('ai tests passed');
+
+// 14. retired or missing models
+import { cleanModel } from '../js/ai.js';
+assert.equal(cleanModel('Gemini-2.5-flash'), 'gemini-3.5-flash-lite');
+const tried = [];
+await lookupExercise('Leg press', { apiKey: 'k', model: 'nope', fetchImpl: async (u) => { tried.push(u.split('/models/')[1]); return tried.length === 1 ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, json: async () => gem('{"levels":{"quad_rf":1}}') }; } });
+assert.deepEqual(tried, ['nope:generateContent', 'gemini-3.5-flash-lite:generateContent']);
+console.log('model fallback tests passed');
