@@ -161,7 +161,11 @@ export function computeState(input, opts = {}) {
             const def = byEx[raw.id];
             const e = normEx(raw);
             if (!def || !(e.top > 0)) continue;
-            gain += T.setPower * e.sets;
+            const start = startLifts[e.id];
+            for (const g of e.groups) {
+              const ratio = start > 0 ? clamp(g.weight / start, T.loadMin, T.loadMax) : 1;
+              gain += T.setPower * g.sets * ratio ** T.loadExp;
+            }
             const base = prBase[e.id] ?? e.top;
             if (prBase[e.id] === undefined) {
               prBase[e.id] = e.top;               // first ever number: baseline, no PR

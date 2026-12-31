@@ -76,7 +76,7 @@ assert.equal(g1.sessionResults['s2027-01-04'].prs.length, 1, 'heaviest group set
 assert.equal(g1.maxLogged.bench, B + 5);
 assert.deepEqual(g1.lastGroups.bench.map((g) => g.sets), [2, 1]);
 const flat = run([sess('2027-01-04', ex({ weight: B + 5, sets: 3 }))], '2027-01-04');
-assert.equal(Math.round(g1.power), Math.round(flat.power), 'same total sets and top weight, same power');
+assert.ok(Math.round(g1.power) !== Math.round(flat.power), 'lighter sets earn less than heavy ones');
 const old = run([sess('2027-01-04', [{ id: 'bench', weight: B + 5, sets: 3 }])], '2027-01-04');
 assert.equal(Math.round(old.power), Math.round(flat.power), 'old saved sessions still work');
 const lg = muscleLoad([sess('2027-01-12', grouped)], new Date('2027-01-12T11:00:00'));
@@ -153,3 +153,11 @@ const w = startLifts.bench, f = startLifts.chest_fly;
 assert.equal(one([{ id: 'bench', weight: w, sets: 6 }]), one([{ id: 'bench', weight: w, sets: 3 }, { id: 'chest_fly', weight: f, sets: 3 }]));
 assert.equal(one([{ id: 'bench', weight: w, sets: 9 }]) - one([{ id: 'bench', weight: w, sets: 3 }]), 6 * TUNING.setPower);
 console.log('volume tests passed');
+
+// 16. heavier sets earn more, per group
+const lightGain = one([{ id: 'bench', weight: w, sets: 3 }]), heavyGain = one([{ id: 'bench', weight: w * 2, sets: 3 }]);
+assert.ok(heavyGain > lightGain);
+const set = (kg) => TUNING.setPower * (kg / w) ** TUNING.loadExp;
+const groupedGain = computeState({ user, sessions: [{ id: 'g', date: '2027-01-04', loggedAt: '2027-01-04T10:00:00', type: 'gym', exercises: [{ id: 'bench', groups: [{ weight: w, sets: 2, reps: 8 }, { weight: w * 0.5, sets: 1, reps: 8 }] }] }], holds: [], today: '2027-01-04', settings: {} }).sessionResults.g.gain;
+assert.ok(Math.abs(groupedGain - (TUNING.sessionBase + 2 * set(w) + set(w * 0.5))) < 1e-6);
+console.log('load tests passed');

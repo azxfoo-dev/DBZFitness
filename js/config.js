@@ -6,7 +6,10 @@ export const TUNING = {
 
   // Power earned per session
   sessionBase: 1000,
-  setPower: 145,          // per set logged, so power follows training volume
+  setPower: 200,          // per set at your starting weight, so power follows training volume
+  loadExp: 1.5,           // heavier sets are worth more: (weight / starting weight) ^ loadExp
+  loadMin: 0.5,
+  loadMax: 3,             // cap on that ratio (guards against typos)
   homeGain: 1500,         // a home / travel workout (no exercise detail)
 
   // PRs: weight must beat the last PR by max(prMinKg, prMinPct of it)
